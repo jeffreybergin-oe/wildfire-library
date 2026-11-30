@@ -17,12 +17,41 @@ import {
   ChevronDown,
   ChevronUp,
   Send,
-  ExternalLink
+  ExternalLink,
+  Pencil,
+  Check
 } from 'lucide-react';
 
 const JourneyMap = dynamic(() => import('../../../components/JourneyMap'), {
   ssr: false,
 });
+
+const TASTING_NOTES = [
+  {
+    name: 'Old Fashioned',
+    description: 'Timeless classic or enduring favorite',
+  },
+  {
+    name: 'Nightcap',
+    description: 'Moody, immersive, best read late',
+  },
+  {
+    name: 'Sunday Brew',
+    description: 'Lighter, effortless page-turner',
+  },
+  {
+    name: 'Slow Burn',
+    description: 'Rich, unhurried, deeper read',
+  },
+  {
+    name: 'Palate Cleanser',
+    description: 'Short, witty, refreshing reset',
+  },
+  {
+    name: 'Community Pour',
+    description: 'Crowd-pleaser meant to be shared',
+  },
+];
 
 export default function BookDetailPage() {
   const params = useParams();
@@ -37,6 +66,11 @@ export default function BookDetailPage() {
 
   // User state
   const [currentUser, setCurrentUser] = useState(null);
+
+  // Edit Tasting Notes Modal State (Curator only)
+  const [showEditNotesModal, setShowEditNotesModal] = useState(false);
+  const [editingNotes, setEditingNotes] = useState([]);
+  const [savingNotes, setSavingNotes] = useState(false);
 
   // Log Stop Modal & Form State
   const [showLogModal, setShowLogModal] = useState(false);
@@ -76,7 +110,7 @@ export default function BookDetailPage() {
           const userName = profile?.display_name || user.email?.split('@')[0] || '';
           const userEmail = user.email || '';
 
-          setCurrentUser({ name: userName, email: userEmail });
+          setCurrentUser({ id: user.id, name: userName, email: userEmail });
           setNewStop((prev) => ({
             ...prev,
             reader_name: userName,
@@ -173,6 +207,54 @@ export default function BookDetailPage() {
 
     loadBookData();
   }, [bookIdParam]);
+
+  const openEditNotesModal = () => {
+    const validNoteNames = TASTING_NOTES.map((n) => n.name);
+    const currentValidNotes = (book?.genre || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => validNoteNames.includes(item));
+
+    setEditingNotes(currentValidNotes.length > 0 ? currentValidNotes : ['Old Fashioned']);
+    setShowEditNotesModal(true);
+  };
+
+  const toggleEditingNote = (noteName) => {
+    setEditingNotes((prev) => {
+      if (prev.includes(noteName)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((n) => n !== noteName);
+      }
+      if (prev.length >= 2) {
+        return [prev[1], noteName];
+      }
+      return [...prev, noteName];
+    });
+  };
+
+  const handleSaveTastingNotes = async (e) => {
+    e.preventDefault();
+    if (editingNotes.length === 0) return;
+    setSavingNotes(true);
+
+    try {
+      const updatedGenreValue = editingNotes.join(', ');
+      const { error } = await supabase
+        .from('books')
+        .update({ genre: updatedGenreValue })
+        .eq('id', book.id);
+
+      if (error) throw error;
+
+      setBook((prev) => ({ ...prev, genre: updatedGenreValue }));
+      setShowEditNotesModal(false);
+    } catch (err) {
+      console.error('Error updating tasting notes:', err);
+      alert(err.message || 'Could not update Tasting Notes.');
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const handleLogStop = async (e) => {
     e.preventDefault();
@@ -366,6 +448,7 @@ export default function BookDetailPage() {
   const displayId = book.id || book.book_id;
   const coverImage = book.cover_image || book.cover_image_url;
   const currentStatus = book.status || 'Not Released';
+  const isCurator = Boolean(currentUser?.id && book.user_id === currentUser.id);
   const tastingNotes = book.genre
     ? book.genre.split(',').map((item) => item.trim()).filter(Boolean)
     : [];
@@ -478,6 +561,17 @@ export default function BookDetailPage() {
                   {note}
                 </span>
               ))}
+              {isCurator && (
+                <button
+                  type="button"
+                  onClick={openEditNotesModal}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-amber-800 hover:bg-amber-50 border border-stone-200 hover:border-amber-200 px-2 py-0.5 rounded-md transition cursor-pointer"
+                  title="Update Tasting Notes for this book"
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>Edit Notes</span>
+                </button>
+              )}
             </div>
             <div>
               <h1 className="font-serif font-bold text-2xl sm:text-3xl text-stone-900 leading-snug">{book.title}</h1>
@@ -653,6 +747,82 @@ export default function BookDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Edit Tasting Notes Modal (Curator Only) */}
+      {showEditNotesModal && (
+        <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-2.5 border-b border-stone-100">
+              <div>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Edit Tasting Notes</h3>
+                <p className="text-xs text-stone-500">Pick up to 2 notes ({editingNotes.length}/2)</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditNotesModal(false)}
+                className="text-stone-400 hover:text-stone-700 text-base p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTastingNotes} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {TASTING_NOTES.map((note) => {
+                  const isSelected = editingNotes.includes(note.name);
+                  return (
+                    <button
+                      key={note.name}
+                      type="button"
+                      onClick={() => toggleEditingNote(note.name)}
+                      className={`text-left p-2.5 rounded-xl border transition cursor-pointer flex items-start justify-between gap-2 ${
+                        isSelected
+                          ? 'bg-amber-50/80 border-amber-500 text-stone-900 shadow-2xs'
+                          : 'bg-stone-50 border-stone-200 text-stone-700 hover:border-stone-300 hover:bg-white'
+                      }`}
+                    >
+                      <div>
+                        <div className={`text-xs font-bold ${isSelected ? 'text-amber-950' : 'text-stone-800'}`}>
+                          {note.name}
+                        </div>
+                        <div className="text-[11px] text-stone-500 leading-snug mt-0.5">
+                          {note.description}
+                        </div>
+                      </div>
+                      <div
+                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                          isSelected
+                            ? 'bg-amber-600 text-white'
+                            : 'border border-stone-300 bg-white'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setShowEditNotesModal(false)}
+                  className="px-3.5 py-2 border border-stone-200 text-stone-700 rounded-xl text-sm font-medium hover:bg-stone-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNotes}
+                  className="px-4 py-2 bg-stone-900 hover:bg-amber-600 disabled:bg-stone-300 text-white rounded-xl text-sm font-semibold cursor-pointer shadow-xs"
+                >
+                  {savingNotes ? 'Saving...' : 'Save Notes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Request Book Modal */}
       {showRequestModal && (
