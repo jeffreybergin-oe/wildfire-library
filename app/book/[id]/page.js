@@ -53,6 +53,44 @@ const TASTING_NOTES = [
   },
 ];
 
+// Compute top 1-2 Tasting Notes from community stops (with curator notes as starting baseline/tiebreaker)
+function computeCommunityTastingNotes(stopsList, curatorGenreString) {
+  const validNoteNames = TASTING_NOTES.map((n) => n.name);
+  const initialNotes = (curatorGenreString || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => validNoteNames.includes(item));
+
+  const counts = {};
+  initialNotes.forEach((note) => {
+    counts[note] = (counts[note] || 0) + 1;
+  });
+
+  let communityVoteCount = 0;
+  (stopsList || []).forEach((stop) => {
+    const note = stop?.tasting_note?.trim();
+    if (note && validNoteNames.includes(note)) {
+      counts[note] = (counts[note] || 0) + 1;
+      communityVoteCount += 1;
+    }
+  });
+
+  // If no reader stops have voted yet, preserve the curator's exact selection
+  if (communityVoteCount === 0) {
+    return initialNotes.length > 0
+      ? initialNotes
+      : (curatorGenreString || '')
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean);
+  }
+
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([note]) => note);
+}
+
 export default function BookDetailPage() {
   const params = useParams();
   const bookIdParam = params?.id;
@@ -82,6 +120,7 @@ export default function BookDetailPage() {
     location: '',
     takeaway: '',
     rating: 5,
+    tasting_note: '',
     followBook: true,
   });
 
@@ -263,6 +302,7 @@ export default function BookDetailPage() {
     try {
       const activeBookId = book.id || book.book_id;
       const isJustPickedUp = newStop.status_event === 'Just Picked Up Book';
+      const chosenTastingNote = isJustPickedUp ? null : newStop.tasting_note || null;
 
       // Geocode location text via OpenStreetMap Nominatim (free, no key needed)
       let lat = null;
@@ -294,6 +334,7 @@ export default function BookDetailPage() {
         lng,
         takeaway: isJustPickedUp ? null : newStop.takeaway.trim() || null,
         rating: isJustPickedUp ? null : Number(newStop.rating),
+        tasting_note: chosenTastingNote,
       };
 
       // Try inserting with created_at first; fall back if schema lacks the column
@@ -318,24 +359,32 @@ export default function BookDetailPage() {
         insertedRecord = withDateData;
       }
 
-      // Update book status badge depending on event
+      const updatedStops = [insertedRecord, ...stops];
+      setStops(updatedStops);
+
+      // Build book update object (status + community Tasting Notes consensus if voted)
+      const bookUpdates = {};
       if (newStop.status_event === 'Done Reading and Ready to Pass') {
-        await supabase
-          .from('books')
-          .update({ status: 'Ready for Next Reader' })
-          .eq('id', book.id);
-
-        setBook((prev) => ({ ...prev, status: 'Ready for Next Reader' }));
+        bookUpdates.status = 'Ready for Next Reader';
       } else if (newStop.status_event === 'Just Picked Up Book') {
-        await supabase
-          .from('books')
-          .update({ status: 'Currently Being Read' })
-          .eq('id', book.id);
-
-        setBook((prev) => ({ ...prev, status: 'Currently Being Read' }));
+        bookUpdates.status = 'Currently Being Read';
       }
 
-      setStops((prev) => [insertedRecord, ...prev]);
+      if (chosenTastingNote) {
+        const consensusNotes = computeCommunityTastingNotes(updatedStops, book.genre);
+        if (consensusNotes.length > 0) {
+          bookUpdates.genre = consensusNotes.join(', ');
+        }
+      }
+
+      if (Object.keys(bookUpdates).length > 0) {
+        await supabase
+          .from('books')
+          .update(bookUpdates)
+          .eq('id', book.id);
+
+        setBook((prev) => ({ ...prev, ...bookUpdates }));
+      }
 
       // Save follower if they opted in with an email
       if (newStop.followBook && newStop.reader_email.trim()) {
@@ -371,6 +420,7 @@ export default function BookDetailPage() {
         location: '',
         takeaway: '',
         rating: 5,
+        tasting_note: '',
         followBook: true,
       }));
     } catch (err) {
@@ -449,9 +499,7 @@ export default function BookDetailPage() {
   const coverImage = book.cover_image || book.cover_image_url;
   const currentStatus = book.status || 'Not Released';
   const isCurator = Boolean(currentUser?.id && book.user_id === currentUser.id);
-  const tastingNotes = book.genre
-    ? book.genre.split(',').map((item) => item.trim()).filter(Boolean)
-    : [];
+  const tastingNotes = computeCommunityTastingNotes(stops, book.genre);
   const qrTargetUrl = typeof window !== 'undefined' ? `${window.location.origin}/book/${displayId}` : `https://wildfire-library.vercel.app/book/${displayId}`;
   const qrCodeApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(qrTargetUrl)}&margin=0`;
 
@@ -724,9 +772,18 @@ export default function BookDetailPage() {
                         </span>
                       )}
                     </div>
-                    {stop.rating && (
-                      <div className="text-amber-500 text-sm tracking-wide">
-                        {'★'.repeat(stop.rating)}{'☆'.repeat(5 - stop.rating)}
+                    {(stop.rating || stop.tasting_note) && (
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {stop.rating && (
+                          <div className="text-amber-500 text-sm tracking-wide">
+                            {'★'.repeat(stop.rating)}{'☆'.repeat(5 - stop.rating)}
+                          </div>
+                        )}
+                        {stop.tasting_note && (
+                          <span className="text-xs font-semibold text-amber-900 border border-amber-200/80 bg-amber-50 px-2 py-0.5 rounded-md">
+                            {stop.tasting_note}
+                          </span>
+                        )}
                       </div>
                     )}
                     {stop.location && (
@@ -989,19 +1046,39 @@ export default function BookDetailPage() {
               {/* Conditional Fields: Hidden if "Just Picked Up Book" */}
               {!isJustPickedUp && (
                 <>
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">Rating (1-5)</label>
-                    <select
-                      value={newStop.rating}
-                      onChange={(e) => setNewStop({ ...newStop, rating: e.target.value })}
-                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-base sm:text-sm text-stone-900 cursor-pointer"
-                    >
-                      <option value="5">★★★★★ (5/5)</option>
-                      <option value="4">★★★★☆ (4/5)</option>
-                      <option value="3">★★★☆☆ (3/5)</option>
-                      <option value="2">★★☆☆☆ (2/5)</option>
-                      <option value="1">★☆☆☆☆ (1/5)</option>
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">Rating (1-5)</label>
+                      <select
+                        value={newStop.rating}
+                        onChange={(e) => setNewStop({ ...newStop, rating: e.target.value })}
+                        className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-base sm:text-sm text-stone-900 cursor-pointer"
+                      >
+                        <option value="5">★★★★★ (5/5)</option>
+                        <option value="4">★★★★☆ (4/5)</option>
+                        <option value="3">★★★☆☆ (3/5)</option>
+                        <option value="2">★★☆☆☆ (2/5)</option>
+                        <option value="1">★☆☆☆☆ (1/5)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Tasting Note (Optional)
+                      </label>
+                      <select
+                        value={newStop.tasting_note}
+                        onChange={(e) => setNewStop({ ...newStop, tasting_note: e.target.value })}
+                        className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-base sm:text-sm text-stone-900 cursor-pointer"
+                      >
+                        <option value="">Pick a vibe...</option>
+                        {TASTING_NOTES.map((note) => (
+                          <option key={note.name} value={note.name}>
+                            {note.name} — {note.description}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   <div>
