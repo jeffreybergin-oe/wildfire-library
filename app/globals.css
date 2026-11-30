@@ -6,6 +6,10 @@
   color-scheme: light;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: #fdfbf7; /* Warm, paper-like background */
   color: #1c1917;
@@ -13,9 +17,30 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Offset anchor jumps so the sticky top Navbar doesn't cover section headers */
+#how-it-works,
+#catalog-view {
+  scroll-margin-top: 5.5rem;
+}
+
 /* Print utilities for clean 3x3 bookplate cutouts */
 @media print {
+  @page {
+    size: auto;
+    margin: 0.4in;
+  }
+
   body {
     background: transparent !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide site navigation, footers, and interactive buttons when printing */
+  nav,
+  footer,
+  .no-print {
+    display: none !important;
   }
 }
