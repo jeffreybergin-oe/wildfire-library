@@ -366,6 +366,9 @@ export default function BookDetailPage() {
   const displayId = book.id || book.book_id;
   const coverImage = book.cover_image || book.cover_image_url;
   const currentStatus = book.status || 'Not Released';
+  const tastingNotes = book.genre
+    ? book.genre.split(',').map((item) => item.trim()).filter(Boolean)
+    : [];
   const qrTargetUrl = typeof window !== 'undefined' ? `${window.location.origin}/book/${displayId}` : `https://wildfire-library.vercel.app/book/${displayId}`;
   const qrCodeApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(qrTargetUrl)}&margin=0`;
 
@@ -467,11 +470,14 @@ export default function BookDetailPage() {
               <span className={`text-xs sm:text-sm font-semibold px-2.5 py-0.5 rounded-full ${getStatusBadgeStyle(currentStatus)}`}>
                 {currentStatus}
               </span>
-              {book.genre && (
-                <span className="text-xs sm:text-sm text-stone-600 border border-stone-200 bg-stone-50 px-2.5 py-0.5 rounded-md">
-                  {book.genre}
+              {tastingNotes.map((note) => (
+                <span
+                  key={note}
+                  className="text-xs sm:text-sm font-semibold text-amber-900 border border-amber-200/80 bg-amber-50 px-2.5 py-0.5 rounded-md"
+                >
+                  {note}
                 </span>
-              )}
+              ))}
             </div>
             <div>
               <h1 className="font-serif font-bold text-2xl sm:text-3xl text-stone-900 leading-snug">{book.title}</h1>
