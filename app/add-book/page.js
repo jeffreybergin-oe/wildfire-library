@@ -4,15 +4,33 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import IsbnScannerModal from '../../components/IsbnScannerModal';
-import { Search, BookCheck, CheckCircle2, AlertCircle, Loader2, ArrowLeft, Printer, ExternalLink, Camera } from 'lucide-react';
+import { Search, BookCheck, CheckCircle2, AlertCircle, Loader2, ArrowLeft, Printer, ExternalLink, Camera, Check } from 'lucide-react';
 
-const GENRES = [
-  'Fiction & Literature',
-  'Non-Fiction',
-  'Personal Growth / Business',
-  'Mystery / Thriller',
-  'Sci-Fi / Fantasy',
-  'Biography / Memoir',
+const TASTING_NOTES = [
+  {
+    name: 'Old Fashioned',
+    description: 'Timeless classic or enduring favorite',
+  },
+  {
+    name: 'Nightcap',
+    description: 'Moody, immersive, best read late',
+  },
+  {
+    name: 'Sunday Brew',
+    description: 'Lighter, effortless page-turner',
+  },
+  {
+    name: 'Slow Burn',
+    description: 'Rich, unhurried, deeper read',
+  },
+  {
+    name: 'Palate Cleanser',
+    description: 'Short, witty, refreshing reset',
+  },
+  {
+    name: 'Community Pour',
+    description: 'Crowd-pleaser meant to be shared',
+  },
 ];
 
 export default function AddBookPage() {
@@ -23,7 +41,7 @@ export default function AddBookPage() {
   const [isbn, setIsbn] = useState('');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [genre, setGenre] = useState(GENRES[0]);
+  const [selectedNotes, setSelectedNotes] = useState(['Old Fashioned']);
   const [coverUrl, setCoverUrl] = useState('');
   const [releaseLocation, setReleaseLocation] = useState('');
 
@@ -70,6 +88,21 @@ export default function AddBookPage() {
 
     loadCurator();
   }, []);
+
+  const toggleTastingNote = (noteName) => {
+    setSelectedNotes((prev) => {
+      if (prev.includes(noteName)) {
+        // Keep at least 1 selected so every book has a note
+        if (prev.length === 1) return prev;
+        return prev.filter((n) => n !== noteName);
+      }
+      // Cap at 2 Tasting Notes per book
+      if (prev.length >= 2) {
+        return [prev[1], noteName];
+      }
+      return [...prev, noteName];
+    });
+  };
 
   const handleLookupIsbn = useCallback(async (overrideIsbn) => {
     const rawValue = typeof overrideIsbn === 'string' ? overrideIsbn : isbn;
@@ -134,7 +167,7 @@ export default function AddBookPage() {
         title: title.trim(),
         author: author.trim(),
         isbn: isbn.trim() || null,
-        genre: genre,
+        genre: selectedNotes.join(', '),
         cover_image: coverUrl || null,
         release_location: releaseLocation.trim() || null,
         user_id: curator ? curator.id : null,
@@ -235,7 +268,7 @@ export default function AddBookPage() {
             <div className="text-xs text-stone-600 bg-stone-50 rounded-xl p-4 mb-6 text-left space-y-1">
               <div><strong>Title:</strong> {registeredBook.title}</div>
               <div><strong>Author:</strong> {registeredBook.author}</div>
-              <div><strong>Genre:</strong> {registeredBook.genre}</div>
+              <div><strong>Tasting Notes:</strong> {registeredBook.genre}</div>
               <div><strong>Book ID:</strong> {registeredBook.book_id}</div>
               <div><strong>Curator:</strong> {registeredBook.curator_avatar} {registeredBook.curator_name}</div>
             </div>
@@ -258,6 +291,7 @@ export default function AddBookPage() {
                   setTitle('');
                   setAuthor('');
                   setCoverUrl('');
+                  setSelectedNotes(['Old Fashioned']);
                 }}
                 className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold rounded-xl transition cursor-pointer"
               >
@@ -279,7 +313,7 @@ export default function AddBookPage() {
               <h1 className="font-serif text-xl font-bold text-stone-900">Release a Book</h1>
             </div>
             <p className="text-xs text-stone-500 mb-6">
-              Enter the ISBN to autofill details and cover art, choose a genre, and generate a Book ID.
+              Scan or enter the ISBN to autofill details, pick up to 2 tasting notes, and generate your Book ID.
             </p>
 
             {errorMessage && (
@@ -383,22 +417,51 @@ export default function AddBookPage() {
                 </div>
               </div>
 
+              {/* Tasting Notes Multi-Select (Up to 2) */}
               <div>
-                <label htmlFor="genre" className="block text-xs font-semibold text-stone-700 mb-1">
-                  Genre *
-                </label>
-                <select
-                  id="genre"
-                  value={genre}
-                  onChange={(e) => setGenre(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:border-amber-600 focus:bg-white outline-none transition cursor-pointer"
-                >
-                  {GENRES.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-stone-700">
+                    Tasting Notes *
+                  </label>
+                  <span className="text-[11px] text-stone-400 font-medium">
+                    Pick up to 2 ({selectedNotes.length}/2)
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TASTING_NOTES.map((note) => {
+                    const isSelected = selectedNotes.includes(note.name);
+                    return (
+                      <button
+                        key={note.name}
+                        type="button"
+                        onClick={() => toggleTastingNote(note.name)}
+                        className={`text-left p-2.5 rounded-xl border transition cursor-pointer flex items-start justify-between gap-2 ${
+                          isSelected
+                            ? 'bg-amber-50/80 border-amber-500 text-stone-900 shadow-2xs'
+                            : 'bg-stone-50 border-stone-200 text-stone-700 hover:border-stone-300 hover:bg-white'
+                        }`}
+                      >
+                        <div>
+                          <div className={`text-xs font-bold ${isSelected ? 'text-amber-950' : 'text-stone-800'}`}>
+                            {note.name}
+                          </div>
+                          <div className="text-[11px] text-stone-500 leading-snug mt-0.5">
+                            {note.description}
+                          </div>
+                        </div>
+                        <div
+                          className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                            isSelected
+                              ? 'bg-amber-600 text-white'
+                              : 'border border-stone-300 bg-white'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
