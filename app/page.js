@@ -20,12 +20,21 @@ import {
   ChevronUp
 } from 'lucide-react';
 
+const TASTING_NOTES = [
+  'Old Fashioned',
+  'Nightcap',
+  'Sunday Brew',
+  'Slow Burn',
+  'Palate Cleanser',
+  'Community Pour',
+];
+
 export default function CatalogPage() {
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [selectedGenre, setSelectedGenre] = useState('All');
+  const [selectedNote, setSelectedNote] = useState('All');
   const [showHowItWorksMobile, setShowHowItWorksMobile] = useState(false);
 
   // Auth & Profile State
@@ -127,10 +136,16 @@ export default function CatalogPage() {
     fetchCatalogAndMetrics();
   }, []);
 
-  // Build unique genre list for dropdown
-  const genres = ['All', ...new Set(books.map((b) => b.genre).filter(Boolean))];
+  // Helper to parse comma-separated Tasting Notes stored on a book
+  const getBookNotes = (genreString) => {
+    if (!genreString) return [];
+    return genreString
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  };
 
-  // Filter books by search, status, and genre
+  // Filter books by search, status, and Tasting Note
   const filteredBooks = books.filter((book) => {
     const matchesSearch = 
       book.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -141,10 +156,11 @@ export default function CatalogPage() {
     const matchesStatus = 
       statusFilter === 'All' || book.status === statusFilter;
 
-    const matchesGenre = 
-      selectedGenre === 'All' || book.genre === selectedGenre;
+    const bookNotes = getBookNotes(book.genre);
+    const matchesNote = 
+      selectedNote === 'All' || bookNotes.includes(selectedNote);
 
-    return matchesSearch && matchesStatus && matchesGenre;
+    return matchesSearch && matchesStatus && matchesNote;
   });
 
   // Helper for distinct status badge colors
@@ -440,20 +456,20 @@ export default function CatalogPage() {
             </p>
           </div>
 
-          {/* Controls Bar */}
-          <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search title, author, or ID..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white border border-stone-300 rounded-xl text-base sm:text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
-            </div>
+          {/* Search & Status Controls */}
+          <div className="space-y-3">
+            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search title, author, or ID..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 bg-white border border-stone-300 rounded-xl text-base sm:text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                 {['All', 'Ready for Next Reader', 'Currently Being Read', 'Not Released'].map((status) => (
                   <button
@@ -470,18 +486,30 @@ export default function CatalogPage() {
                   </button>
                 ))}
               </div>
+            </div>
 
-              <select
-                value={selectedGenre}
-                onChange={(e) => setSelectedGenre(e.target.value)}
-                className="px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs sm:text-sm font-semibold text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
-              >
-                {genres.map((genre) => (
-                  <option key={genre} value={genre}>
-                    {genre === 'All' ? 'All Genres' : genre}
-                  </option>
-                ))}
-              </select>
+            {/* Tasting Notes Filter Bar */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-stone-500 shrink-0">
+                Tasting Notes:
+              </span>
+              {['All', ...TASTING_NOTES].map((note) => {
+                const isActive = selectedNote === note;
+                return (
+                  <button
+                    key={note}
+                    type="button"
+                    onClick={() => setSelectedNote(note)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                      isActive
+                        ? 'bg-amber-600 text-white shadow-2xs'
+                        : 'bg-white text-stone-700 border border-stone-200 hover:border-amber-400 hover:text-amber-900'
+                    }`}
+                  >
+                    {note === 'All' ? 'All Notes' : note}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -495,7 +523,7 @@ export default function CatalogPage() {
             <div className="bg-white border border-dashed border-stone-300 rounded-2xl p-10 text-center space-y-2">
               <BookOpen className="w-8 h-8 text-stone-400 mx-auto" />
               <p className="text-stone-900 text-base font-semibold">No matching books found</p>
-              <p className="text-stone-600 text-sm">Try adjusting your search terms or release a new copy.</p>
+              <p className="text-stone-600 text-sm">Try adjusting your search terms or Tasting Note filter.</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 sm:gap-5">
@@ -503,6 +531,7 @@ export default function CatalogPage() {
                 const displayId = book.book_id || book.id;
                 const coverImg = book.cover_image || book.cover_image_url;
                 const currentStatus = book.status || 'Not Released';
+                const bookNotes = getBookNotes(book.genre);
 
                 return (
                   <Link
@@ -533,6 +562,19 @@ export default function CatalogPage() {
                         <p className="text-xs text-stone-600 line-clamp-1 mt-0.5">
                           {book.author}
                         </p>
+
+                        {bookNotes.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {bookNotes.map((note) => (
+                              <span
+                                key={note}
+                                className="inline-block px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-[10px] font-semibold text-amber-900"
+                              >
+                                {note}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-1 text-[11px]">
